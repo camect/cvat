@@ -56,6 +56,7 @@ interface SAMPlugin {
         modelURL: string;
         embeddings: LRUCache<string, Float32Array>;
         lowResMasks: LRUCache<string, Float32Array>;
+        prefetching: Set<string>;
         lastROIs: Record<string, string>;
         lastClicks: ClickType[];
     };
@@ -113,6 +114,58 @@ function modelData({
         height: modelScale.height,
         maskInput: lowResMask ?? null,
     };
+}
+
+async function prefetchNextFrame(
+    plugin: SAMPlugin,
+    taskID: number,
+    model: MLModel,
+    frame: number,
+): Promise<void> {
+    const job = Object.values(plugin.data.jobs).find((_job) => (
+        _job.taskId === taskID &&
+        frame >= _job.startFrame &&
+        frame <= _job.stopFrame
+    ));
+
+    if (!job || frame >= job.stopFrame) {
+        return;
+    }
+
+    const nextFrame = frame + 1;
+    const key = `${taskID}_${nextFrame}`;
+
+    if (plugin.data.embeddings.has(key) || plugin.data.prefetching.has(key)) {
+        return;
+    }
+
+    plugin.data.prefetching.add(key);
+
+    try {
+        const start = performance.now();
+        console.log(`[SAM PREFETCH] start frame ${nextFrame}`);
+
+        await plugin.data.core?.lambda.call(
+            taskID,
+            model,
+            {
+                frame: nextFrame,
+                pos_points: [],
+                neg_points: [],
+                obj_bbox: [],
+                prefetch: true,
+            },
+        );
+
+        console.log(
+            `[SAM PREFETCH] frame ${nextFrame} finished in ` +
+            `${((performance.now() - start) / 1000).toFixed(3)}s`,
+        );
+    } catch (error) {
+        console.warn(`[SAM PREFETCH] failed to prefetch frame ${nextFrame}`, error);
+    } finally {
+        plugin.data.prefetching.delete(key);
+    }
 }
 
 const samPlugin: SAMPlugin = {
@@ -196,13 +249,14 @@ const samPlugin: SAMPlugin = {
                     taskID: number,
                     model: MLModel,
                     {
-                        frame, pos_points, neg_points, obj_bbox, roi,
+                        frame, pos_points, neg_points, obj_bbox, roi, prefetch,
                     }: {
                         frame: number;
                         pos_points: number[][];
                         neg_points: number[][];
                         obj_bbox: number[][];
                         roi?: ROI;
+                        prefetch?: boolean;
                     },
                 ): Promise<{
                     mask: number[][];
@@ -245,6 +299,16 @@ const samPlugin: SAMPlugin = {
 
                                     plugin.data.lastROIs[key] = buildROISignature(roi);
                                     plugin.data.embeddings.set(key, new Float32Array(bytes.buffer));
+                                }
+
+                                if (prefetch) {
+                                    console.log(`[SAM PREFETCH] cached frame ${frame}`);
+                                    resolve({ shapes: [] });
+                                    return;
+                                }
+
+                                if (!roi) {
+                                    void prefetchNextFrame(plugin, taskID, model, frame);
                                 }
 
                                 const clicks: ClickType[] = [];
@@ -351,6 +415,7 @@ const samPlugin: SAMPlugin = {
             updateAgeOnGet: true,
             updateAgeOnHas: true,
         }),
+        prefetching: new Set<string>(),
         lastROIs: {},
         lastClicks: [],
     },
@@ -369,6 +434,7 @@ const builder: ComponentBuilder = ({ core }) => {
         destructor: () => {
             samPlugin.data.embeddings.clear();
             samPlugin.data.lowResMasks.clear();
+            samPlugin.data.prefetching.clear();
             samPlugin.data.worker.terminate();
             samPlugin.data.lastClicks = [];
             samPlugin.data.lastROIs = {};

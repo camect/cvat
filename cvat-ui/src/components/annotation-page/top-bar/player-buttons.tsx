@@ -61,13 +61,13 @@ const componentShortcuts = {
     NEXT_FRAME: {
         name: 'Next frame',
         description: 'Go to the next frame',
-        sequences: ['f'],
+        sequences: ['pagedown'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     PREV_FRAME: {
         name: 'Previous frame',
         description: 'Go to the previous frame',
-        sequences: ['d'],
+        sequences: ['pageup'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FORWARD_FRAME: {

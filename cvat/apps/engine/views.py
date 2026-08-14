@@ -273,6 +273,8 @@ class ServerViewSet(viewsets.ViewSet):
             for entry in generator:
                 entry_type, entry_mime_type = None, None
                 if entry.is_file():
+                    if entry.suffix.lower() not in {".jpg", ".jpeg"}:
+                        continue
                     entry_type = "REG"
                     entry_mime_type = get_mime(entry)
                     if entry_mime_type == "zip":

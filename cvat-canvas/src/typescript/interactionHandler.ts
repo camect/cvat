@@ -57,6 +57,7 @@ export class InteractionHandlerImpl implements InteractionHandler {
     private enabled: boolean;
     private command: 'draw_box' | 'draw_points' | 'put_shapes' | 'refine' | 'idle';
     private currentRectangle: SVG.Rect | null;
+    private drawingBox: boolean;
     private rectanglePrompts: SVG.Rect[];
     private pointPrompts: SVG.Circle[];
     private allPrompts: SupportedShapes[];
@@ -97,6 +98,7 @@ export class InteractionHandlerImpl implements InteractionHandler {
         this.geometry = geometry;
         this.configuration = configuration;
         this.currentRectangle = null;
+        this.drawingBox = false;
         this.rectanglePrompts = [];
         this.pointPrompts = [];
         this.allPrompts = [];
@@ -108,9 +110,12 @@ export class InteractionHandlerImpl implements InteractionHandler {
         this.lastMousePosition = { x: 0, y: 0 };
         this.container.on('mousedown.interaction', this.onMouseDown);
         this.container.on('mousemove.interaction', this.onMouseMove);
+        window.addEventListener('mouseup', this.onMouseUp);
     }
 
     private clearCurrentRectangle(): void {
+        this.drawingBox = false;
+
         if (this.currentRectangle) {
             this.currentRectangle.off('drawstop.interaction');
             this.currentRectangle.remove();
@@ -156,6 +161,7 @@ export class InteractionHandlerImpl implements InteractionHandler {
     private release(): void {
         this.enabled = false;
         this.command = 'idle';
+        this.drawingBox = false;
         this.regionOfInterest = null;
         this.onMessage(null, 'interaction');
         this.clearCurrentRectangle();
@@ -446,7 +452,20 @@ export class InteractionHandlerImpl implements InteractionHandler {
             }
         }
     };
+    private onMouseUp = (e: MouseEvent): void => {
+        if (!(
+            this.enabled &&
+            e.button === 0 &&
+            this.command === 'draw_box' &&
+            this.currentRectangle &&
+            this.drawingBox
+        )) {
+            return;
+        }
 
+        this.drawingBox = false;
+        (this.currentRectangle as any).draw(e);
+    };
     private onMouseDown = (e: MouseEvent): void => {
         if (!(this.enabled && [0, 2].includes(e.button))) {
             return;
@@ -457,6 +476,11 @@ export class InteractionHandlerImpl implements InteractionHandler {
             [e.clientX, e.clientY],
         );
         if (this.command === 'draw_box') {
+            if (e.button !== 0) {
+                return;
+            }
+
+            this.drawingBox = true;
             (this.currentRectangle as any).draw(e);
         } else if (this.command === 'draw_points') {
             if (!this.isWithinInteractionBounds(x, y)) {
@@ -621,6 +645,7 @@ export class InteractionHandlerImpl implements InteractionHandler {
     public destroy(): void {
         this.container.off('mousedown.interaction', this.onMouseDown);
         this.container.off('mousemove.interaction', this.onMouseMove);
+        window.removeEventListener('mouseup', this.onMouseUp);
         this.release();
     }
 

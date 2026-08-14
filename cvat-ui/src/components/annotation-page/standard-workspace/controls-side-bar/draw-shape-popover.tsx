@@ -185,7 +185,7 @@ function DrawShapePopoverComponent(props: Props): JSX.Element {
                     <CVATTooltip title={`Press ${repeatShapeShortcut} to draw again`}>
                         <Button className={`cvat-draw-${shapeType}-shape-button`} onClick={onDrawShape}>Shape</Button>
                     </CVATTooltip>
-                    {shapeType !== ShapeType.MASK && (
+                    {![ShapeType.MASK, ShapeType.POLYGON].includes(shapeType) && (
                         <CVATTooltip title={`Press ${repeatShapeShortcut} to draw again`}>
                             <Button
                                 className={`cvat-draw-${shapeType}-track-button`}

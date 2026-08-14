@@ -44,6 +44,13 @@ import {
     HighlightSeverity, GroupData, JoinData, CanvasHint,
 } from './canvasModel';
 
+const BACKGROUND_LABEL_NAME = 'background';
+const BACKGROUND_COLOR = '#000000';
+
+function isBackgroundLabel(state: any): boolean {
+    return state?.label?.name?.trim().toLowerCase() === BACKGROUND_LABEL_NAME;
+}
+
 export interface CanvasView {
     html(): HTMLDivElement;
     setupConflictRegions(clientID: number): number[];
@@ -2812,6 +2819,15 @@ export class CanvasViewImpl implements CanvasView, Listener {
         parentState?: any,
     } = {}): { fill: string; stroke: string, 'fill-opacity': number } {
         const { shapeType } = state;
+
+        if (isBackgroundLabel(state)) {
+            return {
+                fill: BACKGROUND_COLOR,
+                stroke: BACKGROUND_COLOR,
+                'fill-opacity': 1,
+            };
+        }
+
         const parentShapeType = opts.parentState?.shapeType;
         const { configuration } = this;
         const { colorBy, shapeOpacity, outlinedBorders } = configuration;
@@ -3159,9 +3175,13 @@ export class CanvasViewImpl implements CanvasView, Listener {
             }
 
             if (drawnState.shapeType === 'mask') {
-                shape.attr('opacity', `${Math.sqrt(this.configuration.shapeOpacity)}`);
+                const opacity = isBackgroundLabel(drawnState) ?
+                    1 : Math.sqrt(this.configuration.shapeOpacity);
+                shape.attr('opacity', `${opacity}`);
             } else {
-                shape.attr('fill-opacity', `${this.configuration.shapeOpacity}`);
+                const opacity = isBackgroundLabel(drawnState) ?
+                    1 : this.configuration.shapeOpacity;
+                shape.attr('fill-opacity', `${opacity}`);
             }
 
             if (!drawnState.pinned) {
@@ -3249,9 +3269,13 @@ export class CanvasViewImpl implements CanvasView, Listener {
         }
 
         if (state.shapeType === 'mask') {
-            shape.attr('opacity', `${Math.sqrt(this.configuration.selectedShapeOpacity)}`);
+            const opacity = isBackgroundLabel(state) ?
+                1 : Math.sqrt(this.configuration.selectedShapeOpacity);
+            shape.attr('opacity', `${opacity}`);
         } else {
-            shape.attr('fill-opacity', `${this.configuration.selectedShapeOpacity}`);
+            const opacity = isBackgroundLabel(state) ?
+                1 : this.configuration.selectedShapeOpacity;
+            shape.attr('fill-opacity', `${opacity}`);
         }
 
         if (state.shapeType === 'points') {
@@ -3803,7 +3827,9 @@ export class CanvasViewImpl implements CanvasView, Listener {
 
     private addMask(points: number[], state: any): SVG.Image {
         const colorization = this.getShapeColorization(state);
-        const color = fabric.Color.fromHex(colorization.fill).getSource();
+        const background = isBackgroundLabel(state);
+        const maskColor = background ? BACKGROUND_COLOR : colorization.fill;
+        const color = fabric.Color.fromHex(maskColor).getSource();
         const [left, top, right, bottom] = points.slice(-4);
         const imageBitmap = RLEToImageData(color[0], color[1], color[2], points);
 
@@ -3813,9 +3839,9 @@ export class CanvasViewImpl implements CanvasView, Listener {
             id: `cvat_canvas_shape_${state.clientID}`,
             'shape-rendering': 'geometricprecision',
             'data-z-order': state.zOrder,
-            // apply sqrt function to colorization to enhance displaying the mask on the canvas
-            opacity: Math.sqrt(colorization['fill-opacity']),
-            stroke: colorization.stroke,
+            // Background masks are always solid black. Other masks keep CVAT opacity behavior.
+            opacity: background ? 1 : Math.sqrt(colorization['fill-opacity']),
+            stroke: background ? BACKGROUND_COLOR : colorization.stroke,
         }).addClass('cvat_canvas_shape');
         image.move(this.geometry.offset + left, this.geometry.offset + top);
 

@@ -490,11 +490,52 @@ export function restoreSettingsAsync(): ThunkAction {
         if ('shortcuts' in loadedSettings) {
             const updateKeyMap = structuredClone(shortcuts.keyMap);
 
+            const shortcutMigrations: Record<string, {
+                oldSequences: string[];
+                newSequences: string[];
+            }> = {
+                DELETE_FRAME: {
+                    oldSequences: ['alt+del'],
+                    newSequences: ['d'],
+                },
+                PREV_FRAME: {
+                    oldSequences: ['d'],
+                    newSequences: ['pageup'],
+                },
+                NEXT_FRAME: {
+                    oldSequences: ['f'],
+                    newSequences: ['pagedown'],
+                },
+            };
+
+            let shortcutsMigrated = false;
+
             Object.entries(loadedSettings.shortcuts.keyMap).forEach(([key, value]) => {
-                if (key in updateKeyMap) {
-                    updateKeyMap[key].sequences = (value as { sequences: string[] }).sequences;
+                if (!(key in updateKeyMap)) {
+                    return;
+                }
+
+                const savedSequences = (value as { sequences: string[] }).sequences;
+                const migration = shortcutMigrations[key];
+
+                if (
+                    migration &&
+                    savedSequences.length === migration.oldSequences.length &&
+                    savedSequences.every(
+                        (sequence, index) => sequence === migration.oldSequences[index],
+                    )
+                ) {
+                    updateKeyMap[key].sequences = migration.newSequences;
+                    loadedSettings.shortcuts.keyMap[key].sequences = migration.newSequences;
+                    shortcutsMigrated = true;
+                } else {
+                    updateKeyMap[key].sequences = savedSequences;
                 }
             });
+
+            if (shortcutsMigrated) {
+                localStorage.setItem('clientSettings', JSON.stringify(loadedSettings));
+            }
 
             const resolvedKeyMap = resolveConflicts(updateKeyMap, shortcuts.keyMap);
 

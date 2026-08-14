@@ -6,6 +6,7 @@
 import React, { ReactPortal } from 'react';
 import ReactDOM from 'react-dom';
 import { connect } from 'react-redux';
+import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
 import Icon, {
     EnvironmentFilled,
     EnvironmentOutlined,
@@ -31,6 +32,9 @@ import {
     MinimalShape, InteractorResults, TrackerResults, DimensionType,
 } from 'cvat-core-wrapper';
 import openCVWrapper from 'utils/opencv-wrapper/opencv-wrapper';
+import { ShortcutScope } from 'utils/enums';
+import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { subKeyMap } from 'utils/component-subkeymap';
 import {
     CombinedState, ActiveControl, ToolsBlockerState, PluginComponent,
 } from 'reducers';
@@ -72,6 +76,7 @@ interface StateToProps {
     toolsBlockerState: ToolsBlockerState;
     frameData: { width: number; height: number; deleted?: boolean };
     interactorExtras: PluginComponent[];
+    keyMap: KeyMap;
 }
 
 interface DispatchToProps {
@@ -87,6 +92,17 @@ const MIN_SUPPORTED_INTERACTOR_VERSION = 2;
 const core = getCore();
 const CustomPopover = withVisibilityHandling(Popover, 'tools-control');
 const startWithBoxStorageItem = 'startInteractingWithBox';
+
+const componentShortcuts = {
+    START_SAM: {
+        name: 'Start SAM',
+        description: 'Start SAM interaction',
+        sequences: ['1'],
+        scope: ShortcutScope.STANDARD_WORKSPACE_CONTROLS,
+    },
+};
+
+registerComponentShortcuts(componentShortcuts);
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
@@ -108,6 +124,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         settings: {
             workspace: { toolsBlockerState, defaultApproxPolyAccuracy },
         },
+        shortcuts: { keyMap },
         plugins: {
             components: {
                 aiTools: {
@@ -135,6 +152,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         toolsBlockerState,
         frameData,
         interactorExtras,
+        keyMap,
     };
 }
 
@@ -1269,12 +1287,55 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         );
     }
 
-    private renderInteractorBlock(): JSX.Element {
+    private startInteraction = (): void => {
         const {
-            interactors, canvasInstance, labels, onInteractionStart, interactorExtras,
+            canvasInstance, labels, onInteractionStart, frameData,
         } = this.props;
         const {
-            activeInteractor, activeLabelID, fetching, allowROI,
+            activeInteractor, activeLabelID, fetching, startInteractingWithBox,
+        } = this.state;
+
+        if (
+            !activeInteractor ||
+            !activeLabelID ||
+            !labels.length ||
+            frameData.deleted ||
+            fetching ||
+            activeInteractor.version < MIN_SUPPORTED_INTERACTOR_VERSION
+        ) {
+            return;
+        }
+
+        this.setState({ mode: 'interaction' });
+        canvasInstance.cancel();
+
+        const startWithBox = activeInteractor.params.canvas.startWithBoxOptional ?
+            startInteractingWithBox :
+            activeInteractor.params.canvas.startWithBox ?? false;
+
+        const parameters = {
+            command: startWithBox ? 'draw_box' as const : 'draw_points' as const,
+            settings: {
+                appendCursorPositionAsPoint: false,
+                removalStrategy: 'any' as const,
+                points_type: 'any' as const,
+                crosshair: startWithBox,
+                ...(this.state.interactorRegionOfInterest ? {
+                    regionOfInterest: this.state.interactorRegionOfInterest,
+                } : {}),
+            },
+        };
+
+        canvasInstance.interact({ enabled: true, ...parameters });
+        onInteractionStart(activeInteractor, activeLabelID, parameters);
+    };
+
+    private renderInteractorBlock(): JSX.Element {
+        const {
+            interactors, interactorExtras,
+        } = this.props;
+        const {
+            activeInteractor, fetching, allowROI,
             startInteractingWithBox, convertMasksToPolygons,
         } = this.state;
 
@@ -1379,30 +1440,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                             disabled={!activeInteractor ||
                                 fetching ||
                                 activeInteractor.version < MIN_SUPPORTED_INTERACTOR_VERSION}
-                            onClick={() => {
-                                if (activeInteractor && activeLabelID && labels.length) {
-                                    this.setState({ mode: 'interaction' });
-                                    canvasInstance.cancel();
-                                    const startWithBox = activeInteractor.params.canvas.startWithBoxOptional ? (
-                                        startInteractingWithBox
-                                    ) : activeInteractor.params.canvas.startWithBox ?? false;
-
-                                    const parameters = {
-                                        command: startWithBox ? 'draw_box' as const : 'draw_points' as const,
-                                        settings: {
-                                            appendCursorPositionAsPoint: false,
-                                            removalStrategy: 'any' as const,
-                                            points_type: 'any' as const,
-                                            crosshair: startWithBox,
-                                            ...(this.state.interactorRegionOfInterest ? {
-                                                regionOfInterest: this.state.interactorRegionOfInterest,
-                                            } : {}),
-                                        },
-                                    };
-                                    canvasInstance.interact({ enabled: true, ...parameters });
-                                    onInteractionStart(activeInteractor, activeLabelID, parameters);
-                                }
-                            }}
+                            onClick={this.startInteraction}
                         >
                             Interact
                         </Button>
@@ -1567,7 +1605,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
     public render(): JSX.Element | null {
         const {
             interactors, detectors, trackers, isActivated,
-            canvasInstance, labels, frameData,
+            canvasInstance, labels, frameData, keyMap,
         } = this.props;
         const {
             fetching, approxPolyAccuracy, interactorResponseReceived, thresholdValue,
@@ -1636,6 +1674,15 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         return showAnyContent ? (
             <>
+                <GlobalHotKeys
+                    keyMap={subKeyMap(componentShortcuts, keyMap)}
+                    handlers={{
+                        START_SAM: (event?: KeyboardEvent): void => {
+                            event?.preventDefault();
+                            this.startInteraction();
+                        },
+                    }}
+                />
                 {this.renderRegionOfInterestOverlay()}
                 <CustomPopover
                     {...dynamicPopoverProps}

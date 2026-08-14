@@ -59,7 +59,7 @@ const componentShortcuts = {
     DELETE_FRAME: {
         name: 'Delete frame',
         description: 'Delete frame',
-        sequences: ['alt+del'],
+        sequences: ['d'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
     FOCUS_INPUT_FRAME: {
@@ -122,23 +122,9 @@ function PlayerNavigation(props: Props): JSX.Element {
 
     const showDeleteFrameDialog = useCallback(() => {
         if (!playing) {
-            switchNavigationBlocked(true);
-            Modal.confirm({
-                title: `Do you want to delete frame #${frameNumber}?`,
-                content: 'The frame will not be visible in navigation and exported datasets, but it still can be restored with all the annotations.',
-                className: 'cvat-modal-delete-frame',
-                okText: 'Delete',
-                okType: 'danger',
-                onOk: () => {
-                    switchNavigationBlocked(false);
-                    onDeleteFrame();
-                },
-                afterClose: () => {
-                    switchNavigationBlocked(false);
-                },
-            });
+            onDeleteFrame();
         }
-    }, [playing, frameNumber]);
+    }, [playing, onDeleteFrame]);
 
     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
         DELETE_FRAME: (event: KeyboardEvent | undefined) => {

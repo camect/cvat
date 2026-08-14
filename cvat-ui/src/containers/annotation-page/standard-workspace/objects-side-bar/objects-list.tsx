@@ -18,6 +18,7 @@ import {
     switchPropagateVisibility as switchPropagateVisibilityAction,
     switchSimplifyVisibility as switchSimplifyVisibilityAction,
     removeObject as removeObjectAction,
+    removeObjectAsync as removeObjectAsyncAction,
     fetchAnnotationsAsync,
     changeHideActiveObjectAsync,
     updateLayerAsync,
@@ -76,6 +77,7 @@ interface DispatchToProps {
     updateAnnotations(...args: Parameters<typeof updateAnnotationsAsync>): void;
     collapseStates(...args: Parameters<typeof collapseObjectItems>): void;
     removeObject(...args: Parameters<typeof removeObjectAction>): void;
+    removeObjectAsync(...args: Parameters<typeof removeObjectAsyncAction>): Promise<void>;
     copyShape(...args: Parameters<typeof copyShapeAction>): void;
     switchPropagateVisibility(...args: Parameters<typeof switchPropagateVisibilityAction>): void;
     switchSimplifyVisibility(...args: Parameters<typeof switchSimplifyVisibilityAction>): void;
@@ -141,6 +143,12 @@ const componentShortcuts = {
         name: 'Delete object',
         description: 'Delete an active object. Use shift to force delete of locked objects',
         sequences: ['del', 'shift+del'],
+        scope: ShortcutScope.OBJECTS_SIDEBAR,
+    },
+    DELETE_NON_BACKGROUND_OBJECTS: {
+        name: 'Delete all non-background objects',
+        description: 'Delete all annotations on the current frame except background',
+        sequences: ['alt+del'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
     TO_BACKGROUND: {
@@ -300,6 +308,9 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         removeObject(...args: Parameters<typeof removeObjectAction>): void {
             dispatch(removeObjectAction(...args));
         },
+        removeObjectAsync(...args: Parameters<typeof removeObjectAsyncAction>): Promise<void> {
+            return dispatch(removeObjectAsyncAction(...args));
+        },
         copyShape(...args: Parameters<typeof copyShapeAction>): void {
             dispatch(copyShapeAction(...args));
         },
@@ -364,6 +375,10 @@ function sortAndMap(objectStates: ObjectState[], ordering: StatesOrdering): numb
 }
 
 type Props = StateToProps & DispatchToProps;
+
+function isBackgroundLabel(state: ObjectState): boolean {
+    return state.label.name.trim().toLowerCase() === 'background';
+}
 
 interface State {
     statesOrdering: StatesOrdering;
@@ -541,6 +556,21 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
         collapseStates(filteredStates, collapsed);
     }
 
+    private deleteNonBackgroundObjects = async (): Promise<void> => {
+        const { removeObjectAsync } = this.props;
+        const { filteredStates } = this.state;
+
+        // Delete by label only, regardless of shape type.
+        // This includes polygons, brush/SAM masks, rectangles, tags, etc.
+        const statesToRemove = filteredStates.filter(
+            (state: ObjectState): boolean => !isBackgroundLabel(state),
+        );
+
+        for (const state of statesToRemove) {
+            await removeObjectAsync(state, true);
+        }
+    };
+
     public render(): JSX.Element {
         const {
             statesHidden,
@@ -666,6 +696,10 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
                 if (state) {
                     removeObject(state, event ? event.shiftKey : false);
                 }
+            },
+            DELETE_NON_BACKGROUND_OBJECTS: (event?: KeyboardEvent) => {
+                preventDefault(event);
+                this.deleteNonBackgroundObjects();
             },
             CHANGE_OBJECT_COLOR: (event?: KeyboardEvent) => {
                 preventDefault(event);
