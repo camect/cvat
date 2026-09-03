@@ -194,14 +194,18 @@ class DetailsComponent extends React.PureComponent<Props, State> {
 
     private renderSubsetField(): JSX.Element {
         const { subset } = this.state;
-        const { task: taskInstance, project, onUpdateTask } = this.props;
+        const {
+            task: taskInstance, taskMeta, project, onUpdateTask,
+        } = this.props;
+        const totalFrames = taskMeta.size;
+        const remainingFrames = totalFrames - Object.keys(taskMeta.deletedFrames).length;
+        const remainingPercentage = totalFrames ?
+            Math.round((remainingFrames / totalFrames) * 100) : 0;
 
         return (
             <Row>
-                <Col span={24}>
+                <Col span={12}>
                     <Text className='cvat-text-color'>Subset:</Text>
-                </Col>
-                <Col span={24}>
                     <ProjectSubsetField
                         value={subset}
                         projectId={taskInstance.projectId as number}
@@ -215,6 +219,14 @@ class DetailsComponent extends React.PureComponent<Props, State> {
                             }
                         }}
                     />
+                </Col>
+                <Col span={12}>
+                    <Text className='cvat-text-color'>Remaining frames:</Text>
+                    <div>
+                        <Text type='secondary'>
+                            {`${remainingFrames} / ${totalFrames} (${remainingPercentage}%)`}
+                        </Text>
+                    </div>
                 </Col>
             </Row>
         );

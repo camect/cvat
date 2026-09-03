@@ -3,7 +3,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, {
+    useCallback, useEffect, useState,
+} from 'react';
 import { Col, Row } from 'antd/lib/grid';
 
 import {
@@ -146,6 +148,39 @@ export default function AnnotationTopBarComponent(props: Props): JSX.Element {
         showSearchFrameByName,
     } = props;
 
+    const [deletedFrameNumbers, setDeletedFrameNumbers] = useState<number[]>([]);
+
+    const updateDeletedFrames = useCallback(async (): Promise<void> => {
+        try {
+            const response = await fetch(`/api/jobs/${jobInstance.id}/data/meta`);
+            if (response.ok) {
+                const metadata = await response.json();
+                setDeletedFrameNumbers(Array.isArray(metadata.deleted_frames) ? metadata.deleted_frames : []);
+            }
+        } catch {
+            // Keep the last successful count if metadata cannot be refreshed.
+        }
+    }, [jobInstance.id]);
+
+    useEffect(() => {
+        updateDeletedFrames();
+    }, [updateDeletedFrames]);
+
+    const deleteFrameAndUpdateCount = useCallback(async (): Promise<void> => {
+        await onDeleteFrame();
+        await updateDeletedFrames();
+    }, [onDeleteFrame, updateDeletedFrames]);
+
+    const restoreFrameAndUpdateCount = useCallback(async (): Promise<void> => {
+        await onRestoreFrame();
+        await updateDeletedFrames();
+    }, [onRestoreFrame, updateDeletedFrames]);
+
+    const totalFrames = stopFrame - startFrame + 1;
+    const deletedFrames = deletedFrameNumbers.filter(
+        (frame) => frame >= startFrame && frame <= stopFrame,
+    ).length;
+    const remainingFrames = totalFrames - deletedFrames;
     const playerItems: [JSX.Element, number][] = [];
 
     playerItems.push([(
@@ -181,6 +216,8 @@ export default function AnnotationTopBarComponent(props: Props): JSX.Element {
             key='player_navigation'
             startFrame={startFrame}
             stopFrame={stopFrame}
+            totalFrames={totalFrames}
+            remainingFrames={remainingFrames}
             playing={playing}
             chapters={chapters}
             hoveredChapter={hoveredChapter}
@@ -198,8 +235,8 @@ export default function AnnotationTopBarComponent(props: Props): JSX.Element {
             onInputChange={onInputChange}
             onURLIconClick={onURLIconClick}
             onCopyFilenameIconClick={onCopyFilenameIconClick}
-            onDeleteFrame={onDeleteFrame}
-            onRestoreFrame={onRestoreFrame}
+            onDeleteFrame={deleteFrameAndUpdateCount}
+            onRestoreFrame={restoreFrameAndUpdateCount}
             switchNavigationBlocked={switchNavigationBlocked}
             switchShowSearchPallet={switchShowSearchPallet}
             showSearchFrameByName={showSearchFrameByName}

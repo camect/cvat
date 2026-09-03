@@ -20,6 +20,7 @@ import ControlVisibilityObserver, {
     ContainerHeightContext,
 } from './control-visibility-observer';
 import CursorControl, { Props as CursorControlProps } from './cursor-control';
+import ResizeControl, { Props as ResizeControlProps } from './resize-control';
 import ToolsControl from './tools-control';
 import DrawPolygonControl, { Props as DrawPolygonControlProps } from './draw-polygon-control';
 import DrawMaskControl, { Props as DrawMaskControlProps } from './draw-mask-control';
@@ -67,7 +68,14 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 // Keep only the controls needed by the simplified annotation workflow.
-const ObservedCursorControl = ControlVisibilityObserver<CursorControlProps>(CursorControl, 'CursorControl');
+const ObservedCursorControl = ControlVisibilityObserver<CursorControlProps>(
+    CursorControl,
+    'CursorControl',
+);
+const ObservedResizeControl = ControlVisibilityObserver<ResizeControlProps>(
+    ResizeControl,
+    'ResizeControl',
+);
 const ObservedToolsControl = ControlVisibilityObserver(ToolsControl, 'ToolsControl');
 const ObservedDrawPolygonControl = ControlVisibilityObserver<DrawPolygonControlProps>(
     DrawPolygonControl,
@@ -92,7 +100,9 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
     } = props;
 
     const controlsDisabled = !labels.length || frameData.deleted;
-    const withUnspecifiedType = labels.some((label: any) => label.type === 'any' && !label.hasParent);
+    const withUnspecifiedType = labels.some(
+        (label: any) => label.type === 'any' && !label.hasParent,
+    );
 
     let polygonControlVisible = withUnspecifiedType;
     let maskControlVisible = withUnspecifiedType;
@@ -117,9 +127,11 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
         };
 
         update();
+
         if (containerRef.current) {
             const observer = new ResizeObserver(update);
             observer.observe(containerRef.current);
+
             return () => {
                 observer.disconnect();
             };
@@ -128,7 +140,10 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
         return () => {};
     }, []);
 
-    const handleDrawMode = (event: KeyboardEvent | undefined, action: 'draw' | 'redraw'): void => {
+    const handleDrawMode = (
+        event: KeyboardEvent | undefined,
+        action: 'draw' | 'redraw',
+    ): void => {
         event?.preventDefault();
 
         const drawing = [
@@ -161,7 +176,9 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
         }
     };
 
-    let handlers: Partial<Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void>> = {};
+    let handlers: Partial<
+        Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void>
+    > = {};
 
     if (!controlsDisabled) {
         handlers = {
@@ -170,10 +187,14 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
                 canvasInstance.cancel();
                 pasteShape();
             },
-            SWITCH_DRAW_MODE_STANDARD_CONTROLS: (event: KeyboardEvent | undefined) => {
+            SWITCH_DRAW_MODE_STANDARD_CONTROLS: (
+                event: KeyboardEvent | undefined,
+            ) => {
                 handleDrawMode(event, 'draw');
             },
-            SWITCH_REDRAW_MODE_STANDARD_CONTROLS: (event: KeyboardEvent | undefined) => {
+            SWITCH_REDRAW_MODE_STANDARD_CONTROLS: (
+                event: KeyboardEvent | undefined,
+            ) => {
                 handleDrawMode(event, 'redraw');
             },
         };
@@ -194,6 +215,11 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
 
                 <ObservedCursorControl
                     cursorShortkey={normalizedKeyMap.CANCEL}
+                    canvasInstance={canvasInstance}
+                    activeControl={activeControl}
+                />
+
+                <ObservedResizeControl
                     canvasInstance={canvasInstance}
                     activeControl={activeControl}
                 />

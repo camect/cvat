@@ -31,6 +31,8 @@ import { usePlugins } from 'utils/hooks';
 interface Props {
     startFrame: number;
     stopFrame: number;
+    totalFrames: number;
+    remainingFrames: number;
     playing: boolean;
     ranges: string;
     frameNumber: number;
@@ -83,6 +85,8 @@ function PlayerNavigation(props: Props): JSX.Element {
     const {
         startFrame,
         stopFrame,
+        totalFrames,
+        remainingFrames,
         chapters,
         hoveredChapter,
         playing,
@@ -265,6 +269,11 @@ function PlayerNavigation(props: Props): JSX.Element {
                         }}
                     />
                 </CVATTooltip>
+            </Col>
+            <Col style={{ marginLeft: 8 }}>
+                <Text type='secondary'>
+                    {`Remaining: ${remainingFrames} / ${totalFrames}`}
+                </Text>
             </Col>
             <Col className='cvat-player-actions'>
                 {

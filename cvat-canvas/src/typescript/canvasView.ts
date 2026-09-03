@@ -100,6 +100,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
     private resizableShape: SVG.Shape | null;
     private skeletonResizerRefreshRequest: number | null;
     private ctrlPressed: boolean;
+    private polygonEdgePointInsertionCleanup: (() => void) | null;
     private innerObjectsFlags: {
         drawHidden: Record<number, boolean>;
         editHidden: Record<number, boolean>;
@@ -1351,6 +1352,181 @@ export class CanvasViewImpl implements CanvasView, Listener {
         }
     }
 
+    private enablePolygonEdgePointInsertion(state: any, shape: SVG.Polygon): void {
+        if (this.polygonEdgePointInsertionCleanup) {
+            this.polygonEdgePointInsertionCleanup();
+            this.polygonEdgePointInsertionCleanup = null;
+        }
+
+        const edgeHitRadius = 20;
+        const dragThreshold = 4;
+
+        let startClientX = 0;
+        let startClientY = 0;
+        let insertOffset = -1;
+        let dragStarted = false;
+        let workingPoints: number[] = [];
+
+        let mousemoveHandler: (event: MouseEvent) => void;
+        let mouseupHandler: (event: MouseEvent) => void;
+
+        const removeDragListeners = (): void => {
+            window.document.removeEventListener('mousemove', mousemoveHandler);
+            window.document.removeEventListener('mouseup', mouseupHandler);
+        };
+
+        const resetDragState = (): void => {
+            insertOffset = -1;
+            dragStarted = false;
+            workingPoints = [];
+        };
+
+        mousemoveHandler = (event: MouseEvent): void => {
+            if (insertOffset < 0) {
+                return;
+            }
+
+            if (!dragStarted) {
+                const dx = event.clientX - startClientX;
+                const dy = event.clientY - startClientY;
+                if (Math.hypot(dx, dy) < dragThreshold) {
+                    return;
+                }
+
+                dragStarted = true;
+                this.mode = Mode.RESIZE;
+                this.canvas.style.cursor = 'crosshair';
+            }
+
+            const [x, y] = translateToSVG(this.content, [event.clientX, event.clientY]);
+            workingPoints[insertOffset] = x;
+            workingPoints[insertOffset + 1] = y;
+            shape.plot(stringifyPoints(workingPoints));
+
+            event.preventDefault();
+        };
+
+        mouseupHandler = (event: MouseEvent): void => {
+            removeDragListeners();
+
+            if (!dragStarted || insertOffset < 0) {
+                resetDragState();
+                return;
+            }
+
+            const updatedPoints = this.translateFromCanvas(workingPoints);
+
+            this.canvas.style.cursor = '';
+            this.mode = Mode.IDLE;
+            resetDragState();
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            this.onEditDone(state, updatedPoints);
+        };
+
+        const mousedownHandler = (event: MouseEvent): void => {
+            if (
+                event.button !== 0 ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                this.mode !== Mode.IDLE
+            ) {
+                return;
+            }
+
+            const points = readPointsFromShape(shape);
+            const pointsCount = points.length / 2;
+            if (pointsCount < 3) {
+                return;
+            }
+
+            const [mouseX, mouseY] = translateToSVG(
+                this.content,
+                [event.clientX, event.clientY],
+            );
+
+            let closestEdge = -1;
+            let closestX = 0;
+            let closestY = 0;
+            let closestDistance = Number.POSITIVE_INFINITY;
+
+            for (let pointIndex = 0; pointIndex < pointsCount; pointIndex += 1) {
+                const nextPointIndex = (pointIndex + 1) % pointsCount;
+                const ax = points[pointIndex * 2];
+                const ay = points[pointIndex * 2 + 1];
+                const bx = points[nextPointIndex * 2];
+                const by = points[nextPointIndex * 2 + 1];
+
+                const abX = bx - ax;
+                const abY = by - ay;
+                const lengthSquared = abX * abX + abY * abY;
+
+                let ratio = 0;
+                if (lengthSquared > 0) {
+                    ratio = (
+                        (mouseX - ax) * abX +
+                        (mouseY - ay) * abY
+                    ) / lengthSquared;
+                    ratio = Math.max(0, Math.min(1, ratio));
+                }
+
+                const projectedX = ax + ratio * abX;
+                const projectedY = ay + ratio * abY;
+                const distance = Math.hypot(
+                    mouseX - projectedX,
+                    mouseY - projectedY,
+                );
+
+                if (distance < closestDistance) {
+                    closestDistance = distance;
+                    closestEdge = pointIndex;
+                    closestX = projectedX;
+                    closestY = projectedY;
+                }
+            }
+
+            const edgeHitRadiusInCanvas = edgeHitRadius / this.geometry.scale;
+            if (closestEdge < 0 || closestDistance > edgeHitRadiusInCanvas) {
+                return;
+            }
+
+            startClientX = event.clientX;
+            startClientY = event.clientY;
+            workingPoints = [...points];
+
+            insertOffset = (closestEdge + 1) * 2;
+            workingPoints.splice(insertOffset, 0, closestX, closestY);
+
+            window.document.addEventListener('mousemove', mousemoveHandler);
+            window.document.addEventListener('mouseup', mouseupHandler);
+
+            // Prevent the normal whole-polygon drag from starting when the
+            // pointer is on an edge. A plain click still does not add a point;
+            // the point is committed only after the pointer is dragged.
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+        };
+
+        shape.node.addEventListener('mousedown', mousedownHandler, true);
+
+        this.polygonEdgePointInsertionCleanup = (): void => {
+            shape.node.removeEventListener('mousedown', mousedownHandler, true);
+            removeDragListeners();
+
+            if (dragStarted) {
+                this.resetViewPosition(state.clientID);
+                this.canvas.style.cursor = '';
+                this.mode = Mode.IDLE;
+            }
+
+            resetDragState();
+        };
+    }
+
     private selectize(value: boolean, shape: SVG.Element): void {
         const isSkeletonRect = shape.hasClass('cvat_canvas_skeleton_wrapping_rect');
         const mousedownHandler = (e: MouseEvent): void => {
@@ -1956,6 +2132,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
         this.mode = Mode.IDLE;
         this.snapToAngleResize = consts.SNAP_TO_ANGLE_RESIZE_DEFAULT;
         this.ctrlPressed = false;
+        this.polygonEdgePointInsertionCleanup = null;
         this.innerObjectsFlags = {
             drawHidden: {},
             editHidden: {},
@@ -3166,6 +3343,11 @@ export class CanvasViewImpl implements CanvasView, Listener {
             const drawnState = this.drawnStates[clientID];
             const shape = this.svgShapes[clientID];
 
+            if (this.polygonEdgePointInsertionCleanup) {
+                this.polygonEdgePointInsertionCleanup();
+                this.polygonEdgePointInsertionCleanup = null;
+            }
+
             if (drawnState.shapeType === 'points') {
                 this.svgShapes[clientID]
                     .remember('_selectHandler').nested
@@ -3291,6 +3473,10 @@ export class CanvasViewImpl implements CanvasView, Listener {
 
         if (state.shapeType !== 'points') {
             this.selectize(true, shape);
+        }
+
+        if (state.shapeType === 'polygon') {
+            this.enablePolygonEdgePointInsertion(state, shape as SVG.Polygon);
         }
 
         const textList = [

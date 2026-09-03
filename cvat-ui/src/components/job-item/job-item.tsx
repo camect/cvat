@@ -20,7 +20,7 @@ import {
 } from '@ant-design/icons/lib/icons';
 import { DurationIcon, FramesIcon } from 'icons';
 import {
-    Job, JobStage, JobState, JobType, Task, User, MediaType,
+    getCore, Job, JobStage, JobState, JobType, Task, User, MediaType,
 } from 'cvat-core-wrapper';
 import { formatTimeShort } from 'audio/utils/format-audio-time';
 import { useIsMounted, useContextMenuClick } from 'utils/hooks';
@@ -31,8 +31,10 @@ import CVATTag, { TagType } from 'components/common/cvat-tag';
 import JobActionsComponent from 'components/jobs-page/actions-menu';
 import { JobStageSelector, JobStateSelector } from './job-selectors';
 
+const core = getCore();
+
 function formatDate(value: Dayjs): string {
-    return value.format('MMM Do YYYY HH:mm');
+    return value.format('YYYY-MM-DD HH:mm');
 }
 
 interface Props {
@@ -119,6 +121,24 @@ function JobItem(props: Readonly<Props>): JSX.Element {
     const created = dayjs(job.createdDate);
     const updated = dayjs(job.updatedDate);
     const now = dayjs();
+    const [remainingFrames, setRemainingFrames] = useState(job.frameCount);
+
+    useEffect(() => {
+        let mounted = true;
+
+        core.frames.getMeta('job', job.id).then((metadata) => {
+            if (mounted) {
+                const deletedFrames = Object.keys(metadata.deletedFrames).length;
+                setRemainingFrames(Math.max(job.frameCount - deletedFrames, 0));
+            }
+        }).catch(() => {
+            // Keep the initial frame count if job metadata cannot be loaded.
+        });
+
+        return () => {
+            mounted = false;
+        };
+    }, [job]);
 
     const style = {};
     if (deleted) {
@@ -127,6 +147,8 @@ function JobItem(props: Readonly<Props>): JSX.Element {
     }
     const frameCountPercent = ((job.frameCount / (task.size || 1)) * 100).toFixed(0);
     const frameCountPercentRepresentation = frameCountPercent === '0' ? '<1' : frameCountPercent;
+    const remainingFramesPercentage = job.frameCount ?
+        Math.round((remainingFrames / job.frameCount) * 100) : 0;
     const isAudioTask = task.mediaType === MediaType.AUDIO;
     const audioJobDuration = isAudioTask ? formatTimeShort(job.frameCount / 1000) : '';
     const audioJobRange = isAudioTask ?
@@ -260,7 +282,8 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                                     <Text type='secondary' className='cvat-job-item-frames'>
                                         {isAudioTask ?
                                             `${audioJobDuration} (${frameCountPercentRepresentation}%)` :
-                                            `${job.frameCount} (${frameCountPercentRepresentation}%)`}
+                                            `${remainingFrames} / ${job.frameCount} ` +
+                                            `(${remainingFramesPercentage}%)`}
                                     </Text>
                                 </Col>
                             </Row>
